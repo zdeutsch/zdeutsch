@@ -1,4 +1,6 @@
 const SW_VERSION = "2026-10-21-sahla-b2-v39";
+const SITE_PAUSED = self.location.hostname === "labs.zdeutsch.app";
+const PAUSE_DESTINATION = "https://zdeutsch.app/";
 const STATIC_CACHE = `zdeutsch-static-${SW_VERSION}`;
 const RUNTIME_CACHE = `zdeutsch-runtime-${SW_VERSION}`;
 const APP_SHELL = [
@@ -75,6 +77,10 @@ function isDatabaseRequest(url) {
 }
 
 self.addEventListener("install", (event) => {
+  if (SITE_PAUSED) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(
     caches.open(STATIC_CACHE)
       .then((cache) => cache.addAll(APP_SHELL))
@@ -83,6 +89,16 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
+  if (SITE_PAUSED) {
+    event.waitUntil((async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(key => key.startsWith("zdeutsch-")).map(key => caches.delete(key)));
+      await self.clients.claim();
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      await Promise.all(windows.map(client => client.navigate(PAUSE_DESTINATION).catch(() => {})));
+    })());
+    return;
+  }
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(
@@ -102,6 +118,11 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  if (SITE_PAUSED) {
+    if (request.mode === "navigate") event.respondWith(Response.redirect(PAUSE_DESTINATION, 302));
     return;
   }
 
